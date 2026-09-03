@@ -597,10 +597,10 @@ const char *MyMesh::getLogDateTime() {
 
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
 #if MESH_PACKET_LOGGING
-  Serial.print(getLogDateTime());
-  Serial.print(" RAW: ");
-  mesh::Utils::printHex(Serial, raw, len);
-  Serial.println();
+  SERIAL_CLI.print(getLogDateTime());
+  SERIAL_CLI.print(" RAW: ");
+  mesh::Utils::printHex(SERIAL_CLI, raw, len);
+  SERIAL_CLI.println();
 #endif
 }
 
@@ -1205,7 +1205,7 @@ void MyMesh::dumpLogFile() {
     while (f.available()) {
       int c = f.read();
       if (c < 0) break;
-      Serial.print((char)c);
+      SERIAL_CLI.print((char)c);
     }
     f.close();
   }
@@ -1398,14 +1398,14 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
       }
     }
   } else if (sender_timestamp == 0 && strcmp(command, "get acl") == 0) {
-    Serial.println("ACL:");
+    SERIAL_CLI.println("ACL:");
     for (int i = 0; i < acl.getNumClients(); i++) {
       auto c = acl.getClientByIdx(i);
       if (c->permissions == 0) continue;  // skip deleted (or guest) entries
 
-      Serial.printf("%02X ", c->permissions);
-      mesh::Utils::printHex(Serial, c->id.pub_key, PUB_KEY_SIZE);
-      Serial.printf("\n");
+      SERIAL_CLI.printf("%02X ", c->permissions);
+      mesh::Utils::printHex(SERIAL_CLI, c->id.pub_key, PUB_KEY_SIZE);
+      SERIAL_CLI.printf("\n");
     }
     reply[0] = 0;
   } else if (memcmp(command, "discover.neighbors", 18) == 0) {

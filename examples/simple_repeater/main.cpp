@@ -8,6 +8,10 @@
   #include <helpers/nrf52/EthernetCLI.h>
 #endif
 
+#ifdef WITH_UART_MIRROR
+  SerialMirror serial_console(Serial, WITH_UART_MIRROR);
+#endif
+
 StdRNG fast_rng;
 SimpleMeshTables tables;
 
@@ -32,6 +36,13 @@ static unsigned long userBtnDownAt = 0;
 
 void setup() {
   Serial.begin(115200);
+#ifdef WITH_UART_MIRROR
+  // Serial is bound to native USB here, so bring up the UART console alongside it
+  #if defined(WITH_UART_MIRROR_RX) && defined(WITH_UART_MIRROR_TX)
+    WITH_UART_MIRROR.setPins(WITH_UART_MIRROR_RX, WITH_UART_MIRROR_TX);
+  #endif
+  WITH_UART_MIRROR.begin(115200);
+#endif
   delay(1000);
 
   board.begin();
@@ -89,8 +100,8 @@ void setup() {
     store.save("_main", the_mesh.self_id);
   }
 
-  Serial.print("Repeater ID: ");
-  mesh::Utils::printHex(Serial, the_mesh.self_id.pub_key, PUB_KEY_SIZE); Serial.println();
+  SERIAL_CLI.print("Repeater ID: ");
+  mesh::Utils::printHex(SERIAL_CLI, the_mesh.self_id.pub_key, PUB_KEY_SIZE); SERIAL_CLI.println();
 
   command[0] = 0;
 #ifdef ETHERNET_ENABLED
@@ -127,12 +138,12 @@ void loop() {
     command[0] = 0;
     len = 0;
   }
-  while (Serial.available() && len < sizeof(command)-1) {
-    char c = Serial.read();
+  while (SERIAL_CLI.available() && len < sizeof(command)-1) {
+    char c = SERIAL_CLI.read();
     if (c != '\n') {
       command[len++] = c;
       command[len] = 0;
-      Serial.print(c);
+      SERIAL_CLI.print(c);
     }
     if (c == '\r') break;
   }
@@ -142,7 +153,7 @@ void loop() {
   }
 
   if (len > 0 && command[len - 1] == '\r') {  // received complete line
-    Serial.print('\n');
+    SERIAL_CLI.print('\n');
     command[len - 1] = 0;  // replace newline with C string null terminator
     char reply[160];
     reply[0] = 0;
@@ -154,7 +165,7 @@ void loop() {
     the_mesh.handleCommand(0, command, reply);  // NOTE: there is no sender_timestamp via serial!
 #endif
     if (reply[0]) {
-      Serial.print("  -> "); Serial.println(reply);
+      SERIAL_CLI.print("  -> "); SERIAL_CLI.println(reply);
     }
 
     command[0] = 0;  // reset command buffer
@@ -182,7 +193,7 @@ void loop() {
     if (userBtnDownAt == 0) {
       userBtnDownAt = millis();
     } else if ((unsigned long)(millis() - userBtnDownAt) >= USER_BTN_HOLD_OFF_MILLIS) {
-      Serial.println("Powering off...");
+      SERIAL_CLI.println("Powering off...");
       board.powerOff();  // does not return
     }
   } else {
