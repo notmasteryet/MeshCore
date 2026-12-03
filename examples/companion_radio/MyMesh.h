@@ -127,6 +127,12 @@ protected:
   void sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pkt, uint32_t delay_millis=0) override;
 
   void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
+  void logTx(mesh::Packet* pkt, int len) override;
+  void logRx(mesh::Packet* pkt, int len, float score) override;
+  uint32_t ui_track_tag = 0;
+  uint8_t  ui_track_type = 0;
+  struct UiEcho { uint32_t tag; uint8_t count; uint8_t hash[MAX_HASH_SIZE]; } ui_echo[6] = {};
+  uint8_t  ui_echo_next = 0;
   bool isAutoAddEnabled() const override;
   bool shouldAutoAddContactType(uint8_t type) const override;
   bool shouldOverwriteWhenFull() const override;
@@ -176,6 +182,26 @@ protected:
   }
 
 public:
+  // On-device UI helpers (MeshSyd): same effect as the app's CMD_RESET_PATH / CMD_REMOVE_CONTACT / CMD_SEND_TRACE_PATH
+  bool uiResetPath(const uint8_t* pub_key);
+  int  uiAddChannel(const char* name, const uint8_t* secret16);   // returns slot or -1 (-2 = key already used)
+  bool uiRemoveChannel(int idx);
+  int  uiAddContact(const char* name, const uint8_t* pub_key, uint8_t type);   // 1 ok, 0 table full, -1 exists
+  bool uiAdvert(bool flood);   // flood uses the default scope, like the app
+  int  getRecentlyHeard(AdvertPath dest[], int max_num);   // removed upstream in 1.19 (old UI); MeshSyd Home uses it
+  bool uiSetPath(const uint8_t* pub_key, const uint8_t* path, uint8_t hops, uint8_t hash_size);
+  bool uiRemoveContact(const uint8_t* pub_key);
+  bool uiSendTrace(const uint8_t* path, uint8_t path_len, uint8_t flags, uint32_t tag, uint32_t& est_timeout);
+  int  uiSendLogin(const uint8_t* pub_key, const char* password, uint32_t& est_timeout);
+  int  uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout);
+  int  uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout);
+  // "Heard N repeats": the next transmitted packet of this payload type is tagged, and
+  // every later reception of the same packet hash counts as an echo from a repeater.
+  // Boot time (RTC chip or ESP32 backup) may be stale: until something authoritative sets it, let the
+  // phone app move the clock backward too.
+  bool clock_trusted = false;
+  void uiTrackNextTx(uint32_t ui_tag, uint8_t payload_type) { ui_track_tag = ui_tag; ui_track_type = payload_type; }
+
 #if ENV_INCLUDE_GPS == 1
   void applyGpsPrefs() {
     if (_prefs.gps_interval > 0 &&

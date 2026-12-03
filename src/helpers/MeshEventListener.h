@@ -20,5 +20,9 @@ public:
     virtual void onTraceRecv(mesh::Packet *pkt, uint32_t tag, uint32_t auth_code, uint8_t flags,
                             const uint8_t *path_snrs, const uint8_t *path_hashes, uint8_t path_len) { }
     virtual void onRawDataRecv(mesh::Packet *pkt) { }
+    // MeshSyd on-device UI: results of uiSendLogin() / uiSendStatusReq()
+    virtual void onLoginResult(const ContactInfo &contact, bool ok, uint8_t permissions) { }
+    virtual void onStatusResult(const ContactInfo &contact, const uint8_t *data, uint8_t len) { }
+    virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) { }   // our packet re-sent by a repeater
     virtual ~MeshEventListener() { }
 };
