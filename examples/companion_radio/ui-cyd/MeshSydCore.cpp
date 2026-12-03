@@ -115,7 +115,7 @@ void UITask::loadHistory() {
   _msg_head = h.head % CYD_MAX_MSGS;
   _msg_count = h.count > CYD_MAX_MSGS ? CYD_MAX_MSGS : h.count;
   for (int i = 0; i < CYD_MAX_MSGS; i++) {           // pending states can't complete after a reboot
-    if (_msgs[i].status == 1) _msgs[i].status = 0;
+    if (_msgs[i].status == 1) _msgs[i].status = 4;   // was still waiting for an ACK: not confirmed
     _msgs[i].tag = 0;
   }
 }
@@ -137,9 +137,45 @@ void UITask::applyBrightness() {
 
 unsigned long UITask::screenOffMillis() const { return SCREEN_OFF_MS[_prefs.screen_off_idx]; }
 
+// ---- power saving while dark ----
+// The radio, mesh and BLE keep running; only the UI goes quiet. With the screen off the CPU drops to
+// MESHSYD_DARK_MHZ (80 MHz keeps BLE, SPI and the APB clock unchanged), and loop() yields 1 ms per pass
+// so the idle task can halt the core between radio events. 0 disables the clock change.
+#ifndef MESHSYD_DARK_MHZ
+  #define MESHSYD_DARK_MHZ 80
+#endif
+static uint32_t g_full_mhz = 0;
+static void cpu_clock(bool dark) {
+#if MESHSYD_DARK_MHZ > 0
+  if (!g_full_mhz) g_full_mhz = getCpuFrequencyMhz();
+  uint32_t want = dark ? MESHSYD_DARK_MHZ : g_full_mhz;
+  if (want > g_full_mhz) want = g_full_mhz;
+  if (getCpuFrequencyMhz() != want) {
+    setCpuFrequencyMhz(want);
+#ifdef MESH_DEBUG
+    Serial.printf("MeshSyd: CPU %lu MHz\n", (unsigned long)getCpuFrequencyMhz());
+#endif
+  }
+#endif
+}
+
+void UITask::screenOff() {
+  if (!_screen_on) return;
+  _screen_on = false;
+  display.gfx()->setBrightness(0);
+#ifdef MESHSYD_PANEL_SLEEP
+  display.gfx()->sleep();     // panel controller sleep-in (no touch controller shares it on this board)
+#endif
+  cpu_clock(true);
+}
+
 void UITask::wake() {
   _last_touch = millis();
   if (!_screen_on) {
+    cpu_clock(false);         // full speed before the redraw
+#ifdef MESHSYD_PANEL_SLEEP
+    display.gfx()->wakeup();
+#endif
     _screen_on = true;
     _wake_pending = true;   // loop() redraws first, then lights the backlight (no stale frame)
   }
@@ -304,6 +340,23 @@ void UITask::onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t t
     return;
   }
   if (txt_type != TXT_TYPE_PLAIN && txt_type != TXT_TYPE_SIGNED_PLAIN) return;
+  // A sender's retry (its ACK from us got lost) arrives as a new packet with the same timestamp and text.
+  // The core still ACKs it; we just don't show it twice.
+  {
+    struct Seen { uint8_t pub[4]; uint32_t ts; uint32_t h; };
+    static Seen seen[12]; static uint8_t seen_next = 0;
+    uint32_t h = 2166136261u;
+    for (const char* c = text; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+    for (auto& e : seen)
+      if (e.ts == sender_timestamp && e.h == h && memcmp(e.pub, from.id.pub_key, 4) == 0) {
+#ifdef MESH_DEBUG
+        Serial.printf("MeshSyd: duplicate DM from %s (sender retry) ignored\n", from.name);
+#endif
+        return;
+      }
+    Seen& n = seen[seen_next]; seen_next = (seen_next + 1) % 12;
+    memcpy(n.pub, from.id.pub_key, 4); n.ts = sender_timestamp; n.h = h;
+  }
   int k = findOrAddContactConv(from);
   addMsg(k, false, from.name, text, clock_valid() ? now_epoch() : sender_timestamp, 0, 0);
   wake();
@@ -334,9 +387,77 @@ void UITask::onEchoHeard(uint32_t ui_tag, uint8_t count) {
 }
 
 void UITask::onACKRecv(uint32_t ack_crc) {
+  for (auto& r : _retry) {
+    if (!r.tag) continue;
+    for (int a = 0; a < r.attempt && a < 4; a++) {
+      if (r.acks[a] != ack_crc) continue;
+      CydMsg* m = msgByTag(r.tag);
+      if (m && m->status != 2) { m->status = 2; _dirty = true; historyChanged(); }
+#ifdef MESH_DEBUG
+      Serial.printf("MeshSyd: DM tag %lu delivered (ACK for attempt %d of %d)\n", (unsigned long)r.tag, a + 1, r.total);
+#endif
+      r.tag = 0;
+      return;
+    }
+  }
   for (int i = 0; i < _msg_count; i++) {
     CydMsg& m = _msgs[i];
-    if (m.out && m.status == 1 && m.ack == ack_crc) { m.status = 2; _dirty = true; historyChanged(); }
+    if (m.out && (m.status == 1 || m.status == 4) && m.ack == ack_crc) { m.status = 2; _dirty = true; historyChanged(); }
+  }
+}
+
+CydMsg* UITask::msgByTag(uint32_t tag) {
+  if (!tag) return nullptr;
+  for (int i = 0; i < _msg_count; i++) if (_msgs[i].out && _msgs[i].tag == tag) return &_msgs[i];
+  return nullptr;
+}
+
+int UITask::retryAttempt(uint32_t tag) const {
+  for (auto& r : _retry) if (r.tag == tag && tag && !r.done) return r.attempt;
+  return 0;
+}
+int UITask::retryTotal(uint32_t tag) const {
+  for (auto& r : _retry) if (r.tag == tag && tag) return r.total;
+  return 0;
+}
+
+// Sends the next attempt. The last attempt of a routed DM resets the route and floods,
+// which also lets the recipient's flood ACK teach us a fresh route.
+bool UITask::retrySend(CydRetry& r) {
+  CydMsg* m = msgByTag(r.tag);
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(r.pub, 6);
+  if (!m || !ci || r.attempt >= 4) return false;
+  bool last = r.attempt + 1 == r.total;
+  if (last && r.total > RETRY_FLOOD_TRIES && ci->out_path_len != OUT_PATH_UNKNOWN) the_mesh.uiResetPath(ci->id.pub_key);
+  uint32_t ack = 0, timeout = 0;
+  int rc = the_mesh.sendMessage(*ci, r.send_ts, r.attempt, m->text, ack, timeout);
+  if (rc == MSG_SEND_FAILED) return false;
+  r.acks[r.attempt] = ack;
+  r.attempt++;
+  m->ack = ack;
+  r.deadline = millis() + timeout + 1500;
+  _dirty = true;
+#ifdef MESH_DEBUG
+  Serial.printf("MeshSyd: DM tag %lu attempt %d/%d %s, timeout %lu ms\n", (unsigned long)r.tag, r.attempt, r.total,
+                rc == MSG_SEND_SENT_FLOOD ? "flood" : "direct", (unsigned long)timeout);
+#endif
+  return true;
+}
+
+void UITask::retryTick(unsigned long now) {
+  for (auto& r : _retry) {
+    if (!r.tag || (long)(now - r.deadline) < 0) continue;
+    if (r.done) { r.tag = 0; continue; }                // linger over, no late ACK
+    CydMsg* m = msgByTag(r.tag);
+    if (!m || m->status == 2) { r.tag = 0; continue; }
+    if (r.attempt < r.total && retrySend(r)) continue;
+    m->status = 4;                                      // reached the mesh (probably) but no ACK came back
+#ifdef MESH_DEBUG
+    Serial.printf("MeshSyd: DM tag %lu not confirmed after %d attempts\n", (unsigned long)r.tag, r.attempt);
+#endif
+    r.done = true;
+    r.deadline = now + RETRY_LINGER_MS;
+    _dirty = true; historyChanged();
   }
 }
 
@@ -786,9 +907,23 @@ void UITask::sendCompose(const char* text) {
   } else {
     ContactInfo* ci = the_mesh.lookupContactByPubKey(c.pub_prefix, 6);
     if (!ci) { toast("Contact not found"); return; }
-    uint32_t ack = 0, timeout = 0;
-    int r = the_mesh.sendMessage(*ci, ts, 0, text, ack, timeout);
-    addMsg(_open_conv, true, nullptr, text, now_epoch(), ack, r == MSG_SEND_FAILED ? 3 : 1);
+    addMsg(_open_conv, true, nullptr, text, now_epoch(), 0, 1);
+    _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].tag = tag;
+    // take a free retry slot, or the oldest one (that message then just stops retrying)
+    CydRetry* slot = &_retry[0];
+    for (auto& r : _retry) { if (!r.tag) { slot = &r; break; } if ((long)(r.deadline - slot->deadline) < 0) slot = &r; }
+    if (slot->tag && !slot->done) { CydMsg* om = msgByTag(slot->tag); if (om && om->status == 1) om->status = 4; }
+    memset(slot, 0, sizeof(*slot));
+    slot->tag = tag;
+    memcpy(slot->pub, ci->id.pub_key, 6);
+    slot->send_ts = ts;
+    slot->total = ci->out_path_len == OUT_PATH_UNKNOWN ? RETRY_FLOOD_TRIES : RETRY_DIRECT_TRIES + 1;
+    if (!retrySend(*slot)) {
+      slot->tag = 0;
+      CydMsg* m = msgByTag(tag); if (m) m->status = 3;
+    }
+    show(CydScreen::Conversation);
+    return;
   }
   _msgs[(_msg_head + CYD_MAX_MSGS - 1) % CYD_MAX_MSGS].tag = tag;
   show(CydScreen::Conversation);
@@ -851,6 +986,7 @@ void UITask::coreBegin(DisplayDriver* disp, SensorManager* sensors, NodePrefs* n
 
 void UITask::coreTick(unsigned long now) {
   if (_save_due && now > _save_due) saveHistory();
+  retryTick(now);
   if (_login_pending && now > _login_deadline) {
     _login_pending = false;
     snprintf(_login_msg, sizeof(_login_msg), "No reply. Wrong password, or node out of reach.");

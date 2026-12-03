@@ -28,11 +28,29 @@ struct CydMsg {
   uint32_t ack;          // expected ACK crc for outgoing DMs
   uint8_t  conv;         // index into _convs
   uint8_t  out;          // 1 = sent by us
-  uint8_t  status;       // 0 none, 1 sending, 2 delivered, 3 failed
+  uint8_t  status;       // 0 none, 1 sending, 2 delivered, 3 failed, 4 sent but not confirmed (no ACK after retries)
   uint8_t  echoes;       // times we heard a repeater re-send it
   uint32_t tag;          // echo-tracking id for outgoing messages
   char     sender[24];   // channel messages: who said it
   char     text[CYD_MSG_LEN];
+};
+
+// Device-side DM auto-retry (RAM only; not part of the saved history).
+// Every attempt reuses the original timestamp, so the recipient sees one message; each attempt has its own
+// ACK hash, and an ACK for any attempt confirms delivery (also late, within the linger window).
+#define CYD_MAX_RETRY     4
+#define RETRY_DIRECT_TRIES 3     // with a known route: 3 direct tries, then 1 flood (route reset)
+#define RETRY_FLOOD_TRIES  3     // without a route: 3 flood tries
+#define RETRY_LINGER_MS   60000  // keep listening for a late ACK after giving up
+struct CydRetry {
+  uint32_t tag;          // CydMsg.tag of the message (0 = slot free)
+  uint8_t  pub[6];
+  uint32_t send_ts;      // timestamp sent on the wire (same for all attempts)
+  uint8_t  attempt;      // attempts sent so far
+  uint8_t  total;        // planned attempts
+  bool     done;         // gave up; only waiting for a late ACK
+  uint32_t acks[4];
+  unsigned long deadline;
 };
 
 struct CydConv {
@@ -126,6 +144,14 @@ private:
   void loadPrefs();
   void coreBegin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs);
   void coreTick(unsigned long now);
+  CydRetry _retry[CYD_MAX_RETRY] = {};
+  CydMsg*  msgByTag(uint32_t tag);
+  bool     retrySend(CydRetry& r);
+  void     retryTick(unsigned long now);
+public:
+  int      retryAttempt(uint32_t tag) const;   // attempt number in progress (1-based), 0 if not retrying
+  int      retryTotal(uint32_t tag) const;
+private:
   // message LED (red + green only; blue is not used)
   uint8_t   _led_color = 0;          // bit0 red, bit1 green
   uint8_t   _led_steps = 0;          // remaining on/off half-steps
@@ -140,6 +166,7 @@ private:
   void savePrefs();
   void applyBrightness();
   void wake();
+  void screenOff();        // backlight off + power saving (lower CPU clock, panel sleep where safe)
   unsigned long screenOffMillis() const;
 
   // data

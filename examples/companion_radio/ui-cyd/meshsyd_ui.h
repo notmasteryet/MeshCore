@@ -4,6 +4,7 @@
 #include "target.h"
 #include <lvgl.h>
 #include <time.h>
+#include <math.h>
 #include "../MyMesh.h"
 
 #define MESHSYD_VERSION "0.2"
@@ -182,3 +183,21 @@ static inline lv_obj_t* badge(lv_obj_t* p, int n) {
   return o;
 }
 
+
+// ---- radio noise floor ----
+// The radio driver re-measures the channel's noise floor every 2 s (average of 64 RSSI samples taken
+// while no packet is being received, clamped at -120 dBm). 0 means "not measured yet".
+// Colour is judged against thermal noise for the current bandwidth (-174 dBm/Hz + 10log10(BW) + ~6 dB
+// receiver noise figure): within 6 dB = quiet (green), within 15 dB = raised (amber), above = interference (red).
+static inline int noise_floor_dbm() { return radio_driver.getNoiseFloor(); }
+static inline uint32_t noise_color(int nf, float bw_khz) {
+  if (nf == 0) return C_TXT3;
+  float thermal = -174.0f + 10.0f * log10f(bw_khz * 1000.0f) + 6.0f;
+  float excess = nf - thermal;
+  return excess <= 6.0f ? C_GREEN : excess <= 15.0f ? C_AMBER_TXT : C_RED;
+}
+// "−112" (true minus sign), or "--" when unknown; unit appended when asked.
+static inline void fmt_dbm(char* b, size_t n, int v, bool unit) {
+  if (v >= 0) { snprintf(b, n, "--"); return; }
+  snprintf(b, n, unit ? "\xE2\x88\x92%d dBm" : "\xE2\x88\x92%d", -v);
+}

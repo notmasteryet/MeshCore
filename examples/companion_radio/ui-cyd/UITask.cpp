@@ -173,6 +173,31 @@ void UITask::ledSet(uint8_t color) {
 // =====================================================================
 // screens
 // =====================================================================
+// Live radio values on Home (updated in loop() without rebuilding the screen).
+static lv_obj_t* g_noise_lbl = nullptr;
+static lv_obj_t* g_rx_lbl = nullptr;
+static int g_noise_shown = 1, g_rx_shown = 1;
+static void radio_refresh_labels(float bw) {
+  if (g_noise_lbl) {
+    int nf = noise_floor_dbm();
+    if (nf != g_noise_shown) {
+      g_noise_shown = nf;
+      char b[12]; fmt_dbm(b, sizeof(b), nf, false);
+      lv_label_set_text(g_noise_lbl, b);
+      lv_obj_set_style_text_color(g_noise_lbl, lv_color_hex(noise_color(nf, bw)), 0);
+    }
+  }
+  if (g_rx_lbl) {
+    float r = radio_driver.getLastRSSI();
+    int v = r < -0.5f ? (int)(r - 0.5f) : 0;
+    if (v != g_rx_shown) {
+      g_rx_shown = v;
+      char b[12]; fmt_dbm(b, sizeof(b), v, false);
+      lv_label_set_text(g_rx_lbl, b);
+    }
+  }
+}
+
 void UITask::buildHome() {
   lv_obj_t* root = screen_root();
 
@@ -283,28 +308,29 @@ void UITask::buildHome() {
       free(heard);
     }
   }
+  // three cards: nodes heard, RSSI of the last packet, live noise floor (both dBm; unit in the caption)
   lv_obj_t* stats = row(body, 48, 6);
-  struct S { const char* k; char v[12]; const char* unit; } st[2] = { { "Heard \xC2\xB7 24 h", "", "nodes" }, { "Last RX", "", "dBm" } };
+  struct S { const char* k; char v[12]; uint32_t col; } st[3] = {
+    { "Heard 24h", "", C_TXT }, { "Last RX dBm", "", C_TXT }, { "Noise dBm", "", C_TXT } };
   snprintf(st[0].v, sizeof(st[0].v), "%d", nheard);
   float rssi = radio_driver.getLastRSSI();
-  if (rssi < -0.5f) snprintf(st[1].v, sizeof(st[1].v), "\xE2\x88\x92%d", (int)(-rssi + 0.5f));
-  else snprintf(st[1].v, sizeof(st[1].v), "--");
-  for (auto& s : st) {
+  fmt_dbm(st[1].v, sizeof(st[1].v), rssi < -0.5f ? (int)(rssi - 0.5f) : 0, false);
+  int nf = noise_floor_dbm();
+  fmt_dbm(st[2].v, sizeof(st[2].v), nf, false);
+  st[2].col = noise_color(nf, _node_prefs->bw);
+  for (int i = 0; i < 3; i++) {
     lv_obj_t* c = col(stats, 1, 48, 1);
     lv_obj_set_flex_grow(c, 1);
     lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(c, 10, 0);
-    lv_obj_set_style_pad_hor(c, 9, 0);
+    lv_obj_set_style_pad_hor(c, 8, 0);
     lv_obj_set_style_pad_ver(c, 7, 0);
-    lv_obj_t* kl = label(c, s.k, &F10, C_TXT2);
+    lv_obj_t* kl = label(c, st[i].k, &F10, C_TXT2);
     lv_obj_set_style_text_font(kl, &inter_10, 0);
-    lv_obj_t* vr = row(c, LV_SIZE_CONTENT, 3);
-    lv_obj_set_flex_align(vr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    label(vr, s.v, &inter_17b, C_TXT);
-    lv_obj_t* ul = label(vr, s.unit, &F10, C_TXT2);
-    lv_obj_set_style_text_font(ul, &inter_10, 0);
-    lv_obj_set_style_pad_bottom(ul, 2, 0);
+    lv_obj_t* vl = label(c, st[i].v, &inter_17b, st[i].col);
+    if (i == 1) g_rx_lbl = vl;
+    if (i == 2) { g_noise_lbl = vl; g_noise_shown = nf; }
   }
 
   spacer(body);
@@ -461,6 +487,8 @@ void UITask::buildConversation() {
         else snprintf(st, sizeof(st), "sent");
       } else if (m.status == 2) snprintf(st, sizeof(st), "delivered \xE2\x9C\x93");
       else if (m.status == 0) snprintf(st, sizeof(st), "sent");
+      else if (m.status == 4) snprintf(st, sizeof(st), "not confirmed");
+      else if (retryAttempt(m.tag) > 1) snprintf(st, sizeof(st), "retry %d/%d\xE2\x80\xA6", retryAttempt(m.tag), retryTotal(m.tag));
       else if (m.echoes) snprintf(st, sizeof(st), "heard %u repeat%s", m.echoes, m.echoes == 1 ? "" : "s");
       else snprintf(st, sizeof(st), "sending\xE2\x80\xA6");
       snprintf(meta, sizeof(meta), "%s \xC2\xB7 %s", hm, st);
@@ -478,7 +506,7 @@ void UITask::buildConversation() {
       label(jb, I_PLUS, &icons_14, C_ACC_INK);
       label(jb, "Join channel", &F12B, C_ACC_INK);
     }
-    lv_obj_t* ml = label(b, meta, &F10, m.out ? (m.status == 3 ? C_RED : C_OUT_META) : C_TXT3);
+    lv_obj_t* ml = label(b, meta, &F10, m.out ? (m.status == 3 ? C_RED : m.status == 4 ? C_AMBER_TXT : C_OUT_META) : C_TXT3);
     lv_obj_set_style_text_font(ml, &inter_10, 0);
     if (m.out) lv_obj_set_style_text_align(ml, LV_TEXT_ALIGN_RIGHT, 0);
     // right-align our own bubbles inside the column
@@ -1599,6 +1627,7 @@ void UITask::show(CydScreen s) {
   if (g_toast && s != _screen) { /* keep toast across screens */ }
   _screen = s;
   g_ta = nullptr; g_count = nullptr;
+  g_noise_lbl = nullptr; g_rx_lbl = nullptr; g_rx_shown = 1;
   lv_obj_set_user_data(lv_scr_act(), nullptr);
   switch (s) {
     case CydScreen::Home:         buildHome(); break;
@@ -1681,6 +1710,7 @@ bool UITask::isTypingScreen() const {
 }
 
 void UITask::loop() {
+  if (!_screen_on && !_wake_pending) delay(1);   // dark: let the idle task halt the CPU between events
   lv_timer_handler();
   unsigned long now = millis();
 
@@ -1689,10 +1719,8 @@ void UITask::loop() {
   // BOOT button: click = screen on/off, hold = wake and go Home
   int ev = user_btn.check();
   if (ev == BUTTON_EVENT_CLICK) {
-    if (_screen_on) {
-      _screen_on = false;
-      display.gfx()->setBrightness(0);
-    } else wake();
+    if (_screen_on) screenOff();
+    else wake();
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     wake();
     show(CydScreen::Home);
@@ -1715,6 +1743,8 @@ void UITask::loop() {
   if (g_toast && now > _toast_until) { lv_obj_del(g_toast); g_toast = nullptr; }
   static unsigned long tl = 0;
   if (g_time_lbl && now - tl > 1000) { tl = now; time_refresh_label(); }
+  static unsigned long rl = 0;
+  if (_screen_on && now - rl > 1000) { rl = now; radio_refresh_labels(_node_prefs->bw); }
   coreTick(now);
 
   // While dark, poll the touch controller directly (not via LVGL) so any press wakes the screen.
@@ -1736,8 +1766,7 @@ void UITask::loop() {
   // screen timeout
   unsigned long off = screenOffMillis();
   if (_screen_on && off && now - _last_touch > off) {
-    _screen_on = false;
-    display.gfx()->setBrightness(0);
+    screenOff();
     if (_screen == CydScreen::Compose || _screen == CydScreen::EditName) { /* keep */ }
   }
 
