@@ -1,7 +1,7 @@
 #pragma once
 
-// CYD touch UI: LVGL 8 interface for the 240x320 CYD + LR1121 companion.
-// Drop-in replacement for ui-new (same UITask class name / interface).
+// MeshSyd: LVGL 8 interface for MeshCore companions. Drop-in replacement for ui-new (same UITask class).
+// Shared logic: MeshSydCore.cpp. Views: UITask.cpp (CYD 240x320 touch), pocket/UIPocket.cpp (C6 320x172 encoder).
 
 #include <MeshCore.h>
 #include <helpers/ui/DisplayDriver.h>
@@ -124,6 +124,8 @@ public:
 private:
 
   void loadPrefs();
+  void coreBegin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs);
+  void coreTick(unsigned long now);
   // message LED (red + green only; blue is not used)
   uint8_t   _led_color = 0;          // bit0 red, bit1 green
   uint8_t   _led_steps = 0;          // remaining on/off half-steps
@@ -168,6 +170,8 @@ public:
   void setNodeName(const char* name);
   void toggleBluetooth();
   int  openConvIdx() const { return _open_conv; }
+  CydScreen screen() const { return _screen; }
+  void goBack();            // pocket view: encoder long-press
 
   // MyMesh::Listener
   void onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) override;
@@ -191,6 +195,7 @@ public:
   void pathEditTyped(const char* text);
   void channelNameEntered(const char* name);
   void channelKeyEntered(const char* key);
+  void addChannel(const uint8_t* secret, bool generated);
   void openChannelInfo();
   void leaveChannel();
   void contactNameEntered(const char* name);
