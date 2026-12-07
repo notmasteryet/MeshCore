@@ -473,7 +473,9 @@ bool MyMesh::filterRecvFloodPacket(mesh::Packet* packet) {
 }
 
 bool MyMesh::allowPacketForward(const mesh::Packet* packet) {
-  return _prefs.isRepeatEn();
+  if (!_prefs.isRepeatEn()) return false;
+  ui_fwd_count++;
+  return true;
 }
 
 void MyMesh::sendFloodScoped(const TransportKey& scope, mesh::Packet* pkt, uint32_t delay_millis) {
@@ -1024,6 +1026,8 @@ struct FreqRange {
 static FreqRange repeat_freq_ranges[] = {
   #ifdef ALLOWED_REPEAT_FREQ_RANGE
   ALLOWED_REPEAT_FREQ_RANGE
+  #elif defined(MESHSYD_ANY_REPEAT_FREQ)
+  { 150000, 2500000 },   // MeshSyd: repeat is off by default, the user may turn it on at any frequency
   #else
   { 433000, 433000 },
   { 869495, 869495 },
@@ -2756,6 +2760,19 @@ int MyMesh::getRecentlyHeard(AdvertPath dest[], int max_num) {
   });
   for (int i = 0; i < max_num; i++) dest[i] = tmp[i];
   return max_num;
+}
+
+int MyMesh::uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout) {
+  ContactInfo* c = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (!c) return MSG_SEND_FAILED;
+  return sendRequest(*c, data, len, tag, est_timeout);   // no pending_* tag: the reply goes to onUnhandledResponse()
+}
+
+bool MyMesh::uiSetRepeat(bool en) {
+  if (en && !uiRepeatAllowed()) return false;
+  _prefs.setRepeatEn(en);
+  savePrefs();
+  return true;
 }
 
 bool MyMesh::uiAdvert(bool flood) {

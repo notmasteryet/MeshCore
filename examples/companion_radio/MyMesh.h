@@ -195,6 +195,15 @@ public:
   int  uiSendLogin(const uint8_t* pub_key, const char* password, uint32_t& est_timeout);
   int  uiSendStatusReq(const uint8_t* pub_key, uint32_t& est_timeout);
   int  uiSendCli(const uint8_t* pub_key, const char* text, uint32_t& est_timeout);
+  // A request (REQ_TYPE_* + params) to a logged-in server; the reply comes to the listener's
+  // onUnhandledResponse() with tag = the returned tag.
+  int  uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t len, uint32_t& tag, uint32_t& est_timeout);
+  // Client repeat (forward other nodes' packets), as the app sets it with CMD_SET_RADIO_PARAMS.
+  // Refused (false) on frequencies outside the client-repeat list, like the app's command.
+  bool uiSetRepeat(bool en);
+  bool uiRepeatEnabled() const { return _prefs.isRepeatEn(); }
+  bool uiRepeatAllowed() const { return isValidClientRepeatFreq((uint32_t)(_prefs.freq * 1000 + 0.5f)); }
+  uint32_t ui_fwd_count = 0;   // packets we let through for forwarding since boot (approximate)
   // "Heard N repeats": the next transmitted packet of this payload type is tagged, and
   // every later reception of the same packet hash counts as an echo from a repeater.
   // Boot time (RTC chip or ESP32 backup) may be stale: until something authoritative sets it, let the
