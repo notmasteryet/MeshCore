@@ -2688,6 +2688,7 @@ void MyMesh::logTx(mesh::Packet* pkt, int len) {
 }
 
 void MyMesh::logRx(mesh::Packet* pkt, int len, float score) {
+  if (_listener) _listener->onRxPacket(pkt);
   uint8_t h[MAX_HASH_SIZE];
   bool hashed = false;
   for (auto& e : ui_echo) {

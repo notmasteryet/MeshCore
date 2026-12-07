@@ -26,5 +26,6 @@ public:
     virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) { }   // our packet re-sent by a repeater
     virtual void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) { }   // ...and that repeat itself (path, SNR)
     virtual void onPathUpdated(const ContactInfo &contact) { }    // a returned path set the contact's route
+    virtual void onRxPacket(const mesh::Packet* pkt) { }          // every packet received (radio stats still current)
     virtual ~MeshEventListener() { }
 };
