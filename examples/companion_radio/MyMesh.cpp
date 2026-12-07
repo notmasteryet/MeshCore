@@ -2691,7 +2691,7 @@ void MyMesh::logRx(mesh::Packet* pkt, int len, float score) {
     if (!hashed) { pkt->calculatePacketHash(h); hashed = true; }
     if (memcmp(h, e.hash, MAX_HASH_SIZE) == 0) {
       if (e.count < 255) e.count++;
-      if (_listener) _listener->onEchoHeard(e.tag, e.count);
+      if (_listener) { _listener->onEchoPacket(e.tag, pkt); _listener->onEchoHeard(e.tag, e.count); }
       break;
     }
   }

@@ -24,6 +24,7 @@ public:
     virtual void onLoginResult(const ContactInfo &contact, bool ok, uint8_t permissions) { }
     virtual void onStatusResult(const ContactInfo &contact, const uint8_t *data, uint8_t len) { }
     virtual void onEchoHeard(uint32_t ui_tag, uint8_t count) { }   // our packet re-sent by a repeater
+    virtual void onEchoPacket(uint32_t ui_tag, const mesh::Packet* pkt) { }   // ...and that repeat itself (path, SNR)
     virtual void onPathUpdated(const ContactInfo &contact) { }    // a returned path set the contact's route
     virtual ~MeshEventListener() { }
 };
