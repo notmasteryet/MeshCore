@@ -2769,6 +2769,27 @@ int MyMesh::uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t l
   return sendRequest(*c, data, len, tag, est_timeout);   // no pending_* tag: the reply goes to onUnhandledResponse()
 }
 
+bool MyMesh::uiSetDefaultScope(const char* name) {
+  if (name[0] == '#') name++;
+  size_t n = strlen(name);
+  if (n >= sizeof(_prefs.default_scope_name)) return false;
+  if (!n) {
+    memset(_prefs.default_scope_name, 0, sizeof(_prefs.default_scope_name));
+    memset(_prefs.default_scope_key, 0, sizeof(_prefs.default_scope_key));
+  } else {
+    char tag[sizeof(_prefs.default_scope_name) + 1];
+    snprintf(tag, sizeof(tag), "#%s", name);
+    TransportKeyStore temp;
+    TransportKey key;
+    temp.getAutoKeyFor(0, tag, key);
+    memset(_prefs.default_scope_name, 0, sizeof(_prefs.default_scope_name));
+    memcpy(_prefs.default_scope_name, name, n);
+    memcpy(_prefs.default_scope_key, key.key, sizeof(key.key));
+  }
+  savePrefs();
+  return true;
+}
+
 bool MyMesh::uiSetRepeat(bool en) {
   if (en && !uiRepeatAllowed()) return false;
   _prefs.setRepeatEn(en);

@@ -201,6 +201,10 @@ public:
   // Client repeat (forward other nodes' packets), as the app sets it with CMD_SET_RADIO_PARAMS.
   // Refused (false) on frequencies outside the client-repeat list, like the app's command.
   bool uiSetRepeat(bool en);
+  // Default flood scope (region): floods carry a transport code from key = sha256("#name")[0..16];
+  // repeaters with a region map forward only floods of regions they allow. Empty name = none.
+  bool uiSetDefaultScope(const char* name);
+  const char* uiDefaultScope() const { return _prefs.default_scope_name; }
   bool uiRepeatEnabled() const { return _prefs.isRepeatEn(); }
   bool uiRepeatAllowed() const { return isValidClientRepeatFreq((uint32_t)(_prefs.freq * 1000 + 0.5f)); }
   uint32_t ui_fwd_count = 0;   // packets we let through for forwarding since boot (approximate)
