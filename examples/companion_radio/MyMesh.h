@@ -204,6 +204,10 @@ public:
   // Default flood scope (region): floods carry a transport code from key = sha256("#name")[0..16];
   // repeaters with a region map forward only floods of regions they allow. Empty name = none.
   bool uiSetDefaultScope(const char* name);
+  // About: this firmware's MeshCore version, build date and board
+  const char* uiFwVersion() const { return FIRMWARE_VERSION; }
+  const char* uiFwBuildDate() const { return FIRMWARE_BUILD_DATE; }
+  const char* uiDeviceName() const;
   const char* uiDefaultScope() const { return _prefs.default_scope_name; }
   bool uiRepeatEnabled() const { return _prefs.isRepeatEn(); }
   bool uiRepeatAllowed() const { return isValidClientRepeatFreq((uint32_t)(_prefs.freq * 1000 + 0.5f)); }

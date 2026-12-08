@@ -2769,6 +2769,8 @@ int MyMesh::uiSendRequest(const uint8_t* pub_key, const uint8_t* data, uint8_t l
   return sendRequest(*c, data, len, tag, est_timeout);   // no pending_* tag: the reply goes to onUnhandledResponse()
 }
 
+const char* MyMesh::uiDeviceName() const { return board.getManufacturerName(); }
+
 bool MyMesh::uiSetDefaultScope(const char* name) {
   if (name[0] == '#') name++;
   size_t n = strlen(name);
