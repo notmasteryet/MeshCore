@@ -190,6 +190,7 @@ public:
   bool uiAdvert(bool flood);   // flood uses the default scope, like the app
   int  getRecentlyHeard(AdvertPath dest[], int max_num);   // removed upstream in 1.19 (old UI); MeshSyd Home uses it
   bool uiSetPath(const uint8_t* pub_key, const uint8_t* path, uint8_t hops, uint8_t hash_size);
+  bool uiSetFavourite(const uint8_t* pub_key, bool fav);   // ContactInfo.flags bit 0, as the app sets it
   bool uiRemoveContact(const uint8_t* pub_key);
   bool uiSendTrace(const uint8_t* path, uint8_t path_len, uint8_t flags, uint32_t tag, uint32_t& est_timeout);
   int  uiSendLogin(const uint8_t* pub_key, const char* password, uint32_t& est_timeout);

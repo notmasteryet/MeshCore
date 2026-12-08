@@ -2702,6 +2702,14 @@ void MyMesh::logRx(mesh::Packet* pkt, int len, float score) {
   }
 }
 
+bool MyMesh::uiSetFavourite(const uint8_t* pub_key, bool fav) {
+  ContactInfo* c = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (!c) return false;
+  c->flags = fav ? (c->flags | 0x01) : (c->flags & ~0x01);
+  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+  return true;
+}
+
 bool MyMesh::uiSetPath(const uint8_t* pub_key, const uint8_t* path, uint8_t hops, uint8_t hash_size) {
   ContactInfo* c = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
   if (!c || hash_size < 1 || hash_size > 4 || hops > 63 || hops * hash_size > MAX_PATH_SIZE) return false;
