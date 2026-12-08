@@ -2800,6 +2800,38 @@ bool MyMesh::uiSetDefaultScope(const char* name) {
   return true;
 }
 
+bool MyMesh::uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr) {
+  if (freq < 150.0f || freq > 2500.0f || sf < 5 || sf > 12 || cr < 5 || cr > 8 || bw < 7.0f || bw > 500.0f) return false;
+  _prefs.freq = freq; _prefs.bw = bw; _prefs.sf = sf; _prefs.cr = cr;
+  savePrefs();
+  radio_driver.setParams(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
+  return true;
+}
+
+bool MyMesh::uiSetTxPower(int8_t dbm) {
+  if (dbm < -9 || dbm > MAX_LORA_TX_POWER) return false;
+  _prefs.tx_power_dbm = dbm;
+  savePrefs();
+  radio_driver.setTxPower(_prefs.tx_power_dbm);
+  return true;
+}
+
+int MyMesh::uiExportKey(uint8_t out[64]) {
+  self_id.writeTo(out, 64);
+  return 1;
+}
+
+int MyMesh::uiImportKey(const uint8_t key[64]) {
+  if (!mesh::LocalIdentity::validatePrivateKey(key)) return 0;
+  mesh::LocalIdentity identity;
+  identity.readFrom(key, 64);
+  if (!_store->saveMainIdentity(identity)) return -2;
+  self_id = identity;
+  resetContacts();
+  _store->loadContacts(this);
+  return 1;
+}
+
 bool MyMesh::uiSetRepeat(bool en) {
   if (en && !uiRepeatAllowed()) return false;
   _prefs.setRepeatEn(en);

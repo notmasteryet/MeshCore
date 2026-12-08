@@ -220,6 +220,15 @@ public:
   bool clock_trusted = false;
   void uiTrackNextTx(uint32_t ui_tag, uint8_t payload_type) { ui_track_tag = ui_tag; ui_track_type = payload_type; }
   uint8_t uiPathHashSize() const { return _prefs.path_hash_mode + 1; }   // bytes per hop in our floods' paths
+  // Radio settings from the UI (as CMD_SET_RADIO_PARAMS / CMD_SET_RADIO_TX_POWER; repeat unchanged)
+  bool uiSetRadio(float freq, float bw, uint8_t sf, uint8_t cr);
+  bool uiSetTxPower(int8_t dbm);
+  int8_t uiMaxTxPower() const { return MAX_LORA_TX_POWER; }
+  const uint8_t* selfPubKey() const { return self_id.pub_key; }
+  // Identity key (64 bytes: private + public), from the device's own UI. Export: 1 ok. Import: 1 ok,
+  // 0 invalid key, -2 can't save. Contacts are reloaded (their shared secrets depend on our key).
+  int uiExportKey(uint8_t out[64]);
+  int uiImportKey(const uint8_t key[64]);
 
 #if ENV_INCLUDE_GPS == 1
   void applyGpsPrefs() {
