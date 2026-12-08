@@ -2,6 +2,7 @@
 
 #include <Mesh.h>
 #include <RadioLib.h>
+#include <math.h>
 
 #ifdef USE_CC310_HW_CRYPTO
 #include <Adafruit_nRFCrypto.h>
@@ -28,6 +29,8 @@ protected:
   virtual bool isReceivingPacket() =0;
   virtual bool lastRxHadCRC() { return true; }
   virtual void doResetAGC();
+  float _last_fei = NAN;
+  virtual float readFreqError() { return NAN; }   // right after readData(), before RX restarts
 
 public:
   RadioLibWrapper(PhysicalLayer& radio, mesh::MainBoard& board)
@@ -76,6 +79,8 @@ public:
 
   virtual float getLastRSSI() const override;
   virtual float getLastSNR() const override;
+  // Carrier frequency error of the last packet received, Hz (NAN where the radio can't tell).
+  float getLastFreqError() const { return _last_fei; }
 
   float packetScore(float snr, int packet_len) override { return packetScoreInt(snr, 10, packet_len); }  // assume sf=10
 

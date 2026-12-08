@@ -49,6 +49,8 @@ public:
 
   uint8_t getSpreadingFactor() const override { return ((CustomLR1121 *)_radio)->getSpreadingFactor(); }
   
+  float readFreqError() override { return ((CustomLR1121 *)_radio)->getFreqErrorHz(); }   // right after readData()
+
   bool supportsRxBoostedGain() const override { return true; }
   bool setRxBoostedGainMode(bool en) override {
     return ((CustomLR1121 *)_radio)->setRxBoostedGainMode(en) == RADIOLIB_ERR_NONE;
