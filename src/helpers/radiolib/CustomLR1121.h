@@ -15,6 +15,17 @@ class CustomLR1121 : public LR1121 {
   public:
     CustomLR1121(Module *mod) : LR1121(mod) { }
 
+    // LoRa frequency error of the last received packet, Hz (NAN if unreadable). The LR11xx documents no FEI
+    // (RadioLib's LR11x0::getFrequencyError() is a TODO); the SX126x's undocumented 20-bit FEI register is at
+    // 0x00F20484 here, with the same scaling. Found by correlating with an SX1262: MeshSyd docs/LR11XX_FEI.md.
+    float getFreqErrorHz() {
+      uint32_t w = 0;
+      if (bandwidthKhz <= 0 || readRegMem32(0x00F20484, &w, 1) != RADIOLIB_ERR_NONE) return NAN;
+      int32_t raw = (int32_t)(w & 0xFFFFF);
+      if (raw & 0x80000) raw -= 0x100000;
+      return 1.55f * (float)raw / (1600.0f / bandwidthKhz);
+    }
+
     int16_t begin(float freq = 434.0, float bw = 125.0, uint8_t sf = 9, uint8_t cr = 7,
                   uint8_t syncWord = RADIOLIB_LR11X0_LORA_SYNC_WORD_PRIVATE, int8_t power = 10,
                   uint16_t preambleLength = 8, float tcxoVoltage = 1.6) {
