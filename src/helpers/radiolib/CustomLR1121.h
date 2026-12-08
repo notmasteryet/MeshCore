@@ -13,6 +13,9 @@ class CustomLR1121 : public LR1121 {
   bool _txPowerSet = false;
 
   public:
+#ifdef MESHSYD_FEI_PROBE
+    int16_t probeReadRegs(uint32_t addr, uint32_t* data, size_t len) { return readRegMem32(addr, data, len); }
+#endif
     CustomLR1121(Module *mod) : LR1121(mod) { }
 
     // LoRa frequency error of the last received packet, Hz (NAN if unreadable). The LR11xx documents no FEI
