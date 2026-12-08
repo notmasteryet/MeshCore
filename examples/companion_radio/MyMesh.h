@@ -219,6 +219,7 @@ public:
   // phone app move the clock backward too.
   bool clock_trusted = false;
   void uiTrackNextTx(uint32_t ui_tag, uint8_t payload_type) { ui_track_tag = ui_tag; ui_track_type = payload_type; }
+  uint8_t uiPathHashSize() const { return _prefs.path_hash_mode + 1; }   // bytes per hop in our floods' paths
 
 #if ENV_INCLUDE_GPS == 1
   void applyGpsPrefs() {
