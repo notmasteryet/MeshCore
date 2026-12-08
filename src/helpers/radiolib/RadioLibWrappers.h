@@ -30,6 +30,9 @@ protected:
   virtual bool lastRxHadCRC() { return true; }
   virtual void doResetAGC();
   float _last_fei = NAN;
+#ifdef MESHSYD_FEI_PROBE
+  uint32_t _probe_hash = 0;   // FNV-1a of the packet being read (debug: matches logs of two receivers)
+#endif
   virtual float readFreqError() { return NAN; }   // right after readData(), before RX restarts
 
 public:

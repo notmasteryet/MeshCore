@@ -142,7 +142,15 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
       } else {
       //  Serial.print("  readData() -> "); Serial.println(len);
         n_recv++;
+#ifdef MESHSYD_FEI_PROBE
+        _probe_hash = 2166136261u;
+        for (int i = 0; i < len; i++) { _probe_hash ^= bytes[i]; _probe_hash *= 16777619u; }
+#endif
         _last_fei = readFreqError();
+#ifdef MESHSYD_FEI_PROBE
+        Serial.printf("FEI %08lx len=%d fei=%.1f rssi=%.1f snr=%.2f\n", (unsigned long)_probe_hash, len,
+                      _last_fei, getLastRSSI(), getLastSNR());
+#endif
       }
     }
     #if defined(USE_LR2021)
