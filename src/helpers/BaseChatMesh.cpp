@@ -65,7 +65,9 @@ void BaseChatMesh::bootstrapRTCfromContacts() {
       latest = contacts[i].lastmod;
     }
   }
-  if (latest != 0) {
+  // only ever move the clock forward: if a hardware RTC (or a clock that survived reboot)
+  // already holds a newer time, don't rewind it to the last contact's timestamp
+  if (latest != 0 && latest >= getRTCClock()->getCurrentTime()) {
     getRTCClock()->setCurrentTime(latest + 1);
   }
 }
