@@ -366,6 +366,10 @@ void loop() {
   if (!the_mesh.hasPendingWork()) {
 #if defined(NRF52_PLATFORM)
     board.sleep(0); // nrf ignores seconds param, sleeps whenever possible
+#elif defined(ESP32) && defined(ESP32_LOOP_IDLE_MS)
+    // Light sleep would drop the BLE link, but yielding lets the FreeRTOS idle task
+    // halt the CPU (waiti) until the next interrupt or tick instead of spinning loop()
+    vTaskDelay(pdMS_TO_TICKS(ESP32_LOOP_IDLE_MS));
 #endif
   }
 

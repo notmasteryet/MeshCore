@@ -10,6 +10,28 @@
 
 #define ADVERT_RESTART_DELAY  1000   // millis
 
+// Optional power tuning, set per board in platformio.ini (defaults leave the stack as it was):
+//  BLE_TX_POWER          an esp_power_level_t, e.g. ESP_PWR_LVL_N0 (stack default is +9dBm on C3)
+//  BLE_ADV_MIN/MAX_INTERVAL  advertising interval in 0.625ms units (library default: 32 = 20ms)
+//  BLE_CONN_MIN/MAX_INTERVAL connection interval to request, in 1.25ms units
+//  BLE_CONN_LATENCY      connection events the peripheral may skip when idle
+//  BLE_CONN_TIMEOUT      supervision timeout, in 10ms units
+#if defined(BLE_CONN_MIN_INTERVAL) && defined(BLE_CONN_MAX_INTERVAL)
+  #ifndef BLE_CONN_LATENCY
+    #define BLE_CONN_LATENCY  0
+  #endif
+  #ifndef BLE_CONN_TIMEOUT
+    #define BLE_CONN_TIMEOUT  400   // 4s
+  #endif
+#endif
+
+static void applyAdvInterval(BLEAdvertising* adv) {
+#if defined(BLE_ADV_MIN_INTERVAL) && defined(BLE_ADV_MAX_INTERVAL)
+  adv->setMinInterval(BLE_ADV_MIN_INTERVAL);
+  adv->setMaxInterval(BLE_ADV_MAX_INTERVAL);
+#endif
+}
+
 void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code) {
   _pin_code = pin_code;
 
@@ -32,7 +54,10 @@ void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code
   sec.setStaticPIN(pin_code);
   sec.setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);
 
-  //BLEDevice::setPower(ESP_PWR_LVL_N8);
+#ifdef BLE_TX_POWER
+  BLEDevice::setPower(BLE_TX_POWER, ESP_BLE_PWR_TYPE_DEFAULT);
+  BLEDevice::setPower(BLE_TX_POWER, ESP_BLE_PWR_TYPE_ADV);
+#endif
 
   // Create the BLE Server
   pServer = BLEDevice::createServer();
@@ -95,6 +120,11 @@ void SerialBLEInterface::onConnect(BLEServer* pServer) {
 void SerialBLEInterface::onConnect(BLEServer* pServer, esp_ble_gatts_cb_param_t *param) {
   BLE_DEBUG_PRINTLN("onConnect(), conn_id=%d, mtu=%d", param->connect.conn_id, pServer->getPeerMTU(param->connect.conn_id));
   last_conn_id = param->connect.conn_id;
+#if defined(BLE_CONN_MIN_INTERVAL) && defined(BLE_CONN_MAX_INTERVAL)
+  // ask the phone for a slower link: the radio wakes once per connection interval
+  pServer->updateConnParams(param->connect.remote_bda, BLE_CONN_MIN_INTERVAL, BLE_CONN_MAX_INTERVAL,
+                            BLE_CONN_LATENCY, BLE_CONN_TIMEOUT);
+#endif
 }
 
 void SerialBLEInterface::onMtuChanged(BLEServer* pServer, esp_ble_gatts_cb_param_t* param) {
@@ -146,9 +176,7 @@ void SerialBLEInterface::enable() {
 
   // Start advertising
 
-  //pServer->getAdvertising()->setMinInterval(500);
-  //pServer->getAdvertising()->setMaxInterval(1000);
-
+  applyAdvInterval(pServer->getAdvertising());
   pServer->getAdvertising()->start();
   adv_restart_time = 0;
 }
@@ -220,9 +248,6 @@ size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
       clearBuffers();
 
       BLE_DEBUG_PRINTLN("SerialBLEInterface -> disconnecting...");
-
-      //pServer->getAdvertising()->setMinInterval(500);
-      //pServer->getAdvertising()->setMaxInterval(1000);
 
       adv_restart_time = millis() + ADVERT_RESTART_DELAY;
     } else {
