@@ -51,6 +51,7 @@ public:
   void begin(FILESYSTEM* fs);
   void loop();
   void handleCommand(ClientInfo* from, uint32_t sender_timestamp, char* command, char* reply);
+  bool hasPendingWork() const { return _mgr->getOutboundTotal() > 0 || dirty_contacts_expiry != 0; }
 
   // CommonCLI callbacks
   const char* getFirmwareVer() override { return FIRMWARE_VERSION; }
@@ -117,6 +118,7 @@ protected:
   virtual void onSensorDataRead() = 0;   // for app to implement
   virtual int querySeriesData(uint32_t start_secs_ago, uint32_t end_secs_ago, MinMaxAvg dest[], int max_num) = 0;  // for app to implement
   virtual bool handleCustomCommand(uint32_t sender_timestamp, char* command, char* reply) { return false; }
+  virtual void addCustomTelemetry(CayenneLPP& lpp) { }   // for app to add its own telemetry fields
 
   // Mesh overrides
   float getAirtimeBudgetFactor() const override;
