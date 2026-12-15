@@ -49,8 +49,21 @@
   #define LOOP_UNITS            "%"
 #endif
 
+// runtime settings (defaults from the build flags above; main.cpp persists and edits them)
+struct LoopConfig {
+  float    shunt_ohms   = LOOP_SHUNT_OHMS;
+  float    cal_gain     = LOOP_CAL_GAIN;
+  float    cal_offset   = LOOP_CAL_OFFSET_MA;
+  float    range_lo     = LOOP_RANGE_LO;
+  float    range_hi     = LOOP_RANGE_HI;
+  uint32_t settle_ms    = LOOP_SETTLE_MS;
+  char     units[8]     = LOOP_UNITS;
+};
+
 class LoopReader {
 public:
+  LoopConfig cfg;
+
   enum Status : uint8_t { LOOP_OK, LOOP_OPEN, LOOP_UNDER, LOOP_OVER };
 
   struct Reading {
@@ -64,9 +77,10 @@ public:
   void begin();
   bool start();                      // false if a reading is already in progress
   bool poll();                       // true when a new reading just completed
+  bool readBlocking();               // start (or finish the running) reading and wait for it, ~LOOP_SETTLE_MS
   bool busy() const { return _state != IDLE; }
   const Reading& last() const { return _last; }
-  void format(char* dest, size_t size) const;   // e.g. "12.34 mA, 52.1 % OK"
+  void format(char* dest, size_t size, bool with_adc = false) const;   // "52.3 psi (12.37 mA) OK"; with_adc: "(12.37 mA, adc 1484 mV)"
 
   static const char* statusName(Status s);
 

@@ -39,12 +39,12 @@ void LoopReader::sample() {
     sum += analogReadMilliVolts(LOOP_PIN_ADC);   // eFuse-calibrated
   }
   float mv = (float)sum / LOOP_SAMPLES;
-  float mA = (mv / LOOP_SHUNT_OHMS) * LOOP_CAL_GAIN + LOOP_CAL_OFFSET_MA;   // mV / ohm = mA
+  float mA = (mv / cfg.shunt_ohms) * cfg.cal_gain + cfg.cal_offset;   // mV / ohm = mA
 
   _last.valid  = true;
   _last.adc_mv = (uint32_t)(mv + 0.5f);
   _last.mA     = mA;
-  _last.value  = LOOP_RANGE_LO + (mA - 4.0f) * (LOOP_RANGE_HI - LOOP_RANGE_LO) / 16.0f;
+  _last.value  = cfg.range_lo + (mA - 4.0f) * (cfg.range_hi - cfg.range_lo) / 16.0f;
   if (mA < LOOP_OPEN_BELOW_MA)       _last.status = LOOP_OPEN;
   else if (mA < LOOP_UNDER_BELOW_MA) _last.status = LOOP_UNDER;
   else if (mA > LOOP_OVER_ABOVE_MA)  _last.status = LOOP_OVER;
@@ -63,7 +63,7 @@ bool LoopReader::poll() {
       }
       break;
     case LOOP_ON:
-      if (millis() - _t >= LOOP_SETTLE_MS) {
+      if (millis() - _t >= cfg.settle_ms) {
         sample();
         powerOff();
         return true;
@@ -73,6 +73,16 @@ bool LoopReader::poll() {
       break;
   }
   return false;
+}
+
+bool LoopReader::readBlocking() {
+  start();   // no-op if one is already running
+  unsigned long t0 = millis();
+  while (!poll()) {
+    if (millis() - t0 > LOOP_BOOST_SETTLE_MS + cfg.settle_ms + 500) { powerOff(); return false; }
+    delay(2);
+  }
+  return true;
 }
 
 const char* LoopReader::statusName(Status s) {
@@ -85,11 +95,15 @@ const char* LoopReader::statusName(Status s) {
   return "?";
 }
 
-void LoopReader::format(char* dest, size_t size) const {
+void LoopReader::format(char* dest, size_t size, bool with_adc) const {
+  char adc[24] = "";
+  if (with_adc) snprintf(adc, sizeof(adc), "adc %lu mV", (unsigned long)_last.adc_mv);
   if (!_last.valid) {
     snprintf(dest, size, "no reading yet");
   } else if (_last.status == LOOP_OK) {
-    snprintf(dest, size, "%.1f %s (%.2f mA) OK", _last.value, LOOP_UNITS, _last.mA);
+    snprintf(dest, size, "%.1f %s (%.2f mA%s%s) OK", _last.value, cfg.units, _last.mA, with_adc ? ", " : "", adc);
+  } else if (with_adc) {
+    snprintf(dest, size, "%.2f mA (%s) %s", _last.mA, adc, statusName(_last.status));
   } else {
     snprintf(dest, size, "%.2f mA %s", _last.mA, statusName(_last.status));
   }

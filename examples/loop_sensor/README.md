@@ -1,11 +1,13 @@
 # Loop Sensor: 4-20 mA transmitter on a Heltec V3
 
-A MeshCore sensor node that reads a 2-wire 4-20 mA transmitter and posts the
-reading to a hashtag channel. The reference build reads a 0-100 psi pressure
-transmitter and posts to `#mysens`:
+A MeshCore sensor node that reads a 2-wire 4-20 mA transmitter. Readings are
+pulled by a client (telemetry request); the node pushes only alerts, to a hashtag
+channel. The reference build reads a 0-100 psi pressure transmitter and sends
+alerts to `#mysens`:
 
 ```
-Loop Sensor: 52.3 psi (12.37 mA) OK
+Loop Sensor: ALERT high (> 80 psi): 83.1 psi (17.30 mA) OK
+Loop Sensor: normal: 77.4 psi (16.38 mA) OK
 ```
 
 It is built on `examples/simple_sensor` (`SensorMesh`), so admin login, the remote
@@ -13,20 +15,26 @@ CLI, telemetry and battery alerts work as in the stock sensor firmware.
 
 ## Behaviour
 
-- **Every 60 s** (`LOOP_REPORT_INTERVAL_SECS`): power the loop, measure, and post to the channel.
-- **PRG button (GPIO0)**: measure now and post with ` (button)` appended. Presses less than 5 s apart are ignored.
-- **Loop fault** (NAMUR NE43: below 3.6 mA or above 21 mA, `open loop` below 1 mA):
-  posted once, then periodic posts pause until the loop reads OK again.
-- **Telemetry** (app "Telemetry"): LPP channel 2 = loop current in mA,
-  channel 3 = engineering units (psi). The values are from the last reading;
-  a telemetry request does not power up the loop.
-- **Min/max/average history**: 24 h of battery voltage and loop current.
+- **Telemetry (pull)** (app "Telemetry"): the request powers the loop, takes a fresh
+  reading (about 1 s, `LOOP_SETTLE_MS`) and replies with LPP channel 2 = loop current
+  in mA (analog), 3 = engineering units, e.g. psi (analog), 4 = alert state (digital:
+  0 normal, 1 low, 2 high, 3 fault), 5 = raw shunt voltage (voltage, V).
+- **Background sample every 60 s** (`LOOP_SAMPLE_INTERVAL_SECS`, 0 = off): no TX by itself;
+  feeds the history and the alert check.
+- **Alerts (push)**: a reading below `alert lo` or above `alert hi` (engineering units),
+  or a loop fault (NAMUR NE43: below 3.6 mA or above 21 mA, `open loop` below 1 mA),
+  sends one message. `alert.to` picks the destination: the hashtag channel (flood, no ACK),
+  the contacts (stock sensor alert DMs: ACKed and retried, sent to every contact with
+  alert permission; admins get it by default, change it with `setperm`), or both. A second one (`normal: ...`) is posted when it comes
+  back, after `LOOP_ALERT_HYST` (2 units) of hysteresis. Limits are off by default.
+- **PRG button (GPIO0)**: takes a reading, shown on serial only.
+- **Min/max/average history**: 24 h of battery voltage and loop current (pulled by the app).
 - **Power saving**: light sleep between events. The radio stays in RX and wakes
   the MCU on a packet; the timer and the button wake it too. The OLED and its
   Vext rail are off. The board stays awake for 60 s after reset so the serial
   CLI is usable (opening the CP2102 port resets the board).
 
-Channel posts are floods without ACK. Battery alerts still go as DMs to contacts
+Channel alerts are floods without ACK. All floods use the default region scope (stock region commands). Battery alerts still go as DMs to contacts
 logged in as admin.
 
 ### Measurement sequence
@@ -121,7 +129,13 @@ Build flags (`variants/heltec_v3/platformio.ini`, env `Heltec_v3_loop_sensor`):
 | `LOOP_SHUNT_OHMS` | 120.0 | |
 | `LOOP_RANGE_LO` / `_HI`, `LOOP_UNITS` | 0 / 100, `"psi"` | 4 mA to LO, 20 mA to HI |
 | `LOOP_CHANNEL` | `"#mysens"` | key = sha256(name)[0..15], same as the app |
-| `LOOP_REPORT_INTERVAL_SECS` | 60 | |
+| `LOOP_SAMPLE_INTERVAL_SECS` | 60 | background reading for history and alerts |
+| `LOOP_ALERT_LO` / `_HI` | NAN (off) | default limits; the CLI values persist and override them |
+| `LOOP_ALERT_HYST` | 2.0 | units back inside the limit before `normal` |
+| `LOOP_ALERT_TO` | 3 | 1 channel, 2 contacts, 3 both, 0 off |
+
+All `LOOP_*` values except pins and sample count are only defaults: the CLI values
+are saved to `/loop_cfg` and win. `loop defaults` restores the build values.
 | `LOOP_SETTLE_MS` | 1000 | transmitter warm-up |
 | `LOOP_CAL_GAIN` / `LOOP_CAL_OFFSET_MA` | 1.0 / 0.0 | trim against a meter |
 | `LOOP_POWERSAVE` | 1 | light sleep between events |
@@ -134,11 +148,39 @@ The radio settings are stored in prefs after first boot. Check them with
 
 | Command | |
 |---|---|
-| `loop` | last reading |
-| `loop read` | fresh reading, printed on serial only (nothing is posted) |
+| `loop` | last reading, e.g. `52.3 psi (12.37 mA, adc 1484 mV) OK` |
+| `loop read` | fresh reading (nothing is posted) |
+| `loop config` | all settings as `key=value` tokens, every key settable with `loop set` |
+| `loop set <key> <value>` | change a setting, saved to flash |
+| `loop defaults` | back to the build-flag defaults |
+| `alert` | show limits and state |
+| `alert lo <v>` / `alert hi <v>` | shortcut for `loop set alert.lo/alert.hi`; `off` disables it |
+
+The same settings are also stock sensor custom vars, listed after the board's own vars:
+`sensor list [start]`, `sensor get <var>`, `sensor set <var> <value>` (reply `ok` or `bad value`).
+Vars: `loop.lo loop.hi loop.units loop.shunt loop.gain loop.offset loop.settle loop.interval
+alert.lo alert.hi alert.hyst alert.channel alert.to` (limits read back as `off` when unset).
+
+`telemetry` takes a fresh reading and replies `> <hex>`: the same Cayenne LPP bytes a
+telemetry request returns (for USB tools such as MeshSyd).
+
+`loop set` keys:
+
+| Key | Value |
+|---|---|
+| `lo`, `hi` | value at 4 mA and at 20 mA |
+| `units` | up to 7 chars, no spaces, e.g. `psi` |
+| `shunt` | ohms |
+| `gain`, `offset` | calibration: mA = mV / shunt × gain + offset |
+| `settle` | transmitter warm-up, ms |
+| `interval` | background sample, s (0 = off) |
+| `alert.lo`, `alert.hi` | limits in units, or `off` |
+| `hyst` | units back inside a limit before `normal` |
+| `channel` | hashtag channel for alerts, e.g. `#mysens` |
+| `alert.to` | `channel`, `contacts`, `both` or `off` |
 
 ## Files
 
 - `LoopReader.h/.cpp`: non-blocking power-up, settle, sample and power-down state machine, plus scaling and fault detection.
-- `main.cpp`: timer, button, channel posting, telemetry and light sleep.
-- `../simple_sensor/SensorMesh.*`: adds the `addCustomTelemetry()` hook and `hasPendingWork()`.
+- `main.cpp`: sampling timer, button, alert check and posting, telemetry and light sleep.
+- `../simple_sensor/SensorMesh.*`: adds the `addCustomTelemetry()` and `onTelemetryRequest()` hooks, `sendFloodDefaultScope()` and `hasPendingWork()`.

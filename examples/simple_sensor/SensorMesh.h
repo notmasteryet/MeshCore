@@ -119,6 +119,10 @@ protected:
   virtual int querySeriesData(uint32_t start_secs_ago, uint32_t end_secs_ago, MinMaxAvg dest[], int max_num) = 0;  // for app to implement
   virtual bool handleCustomCommand(uint32_t sender_timestamp, char* command, char* reply) { return false; }
   virtual void addCustomTelemetry(CayenneLPP& lpp) { }   // for app to add its own telemetry fields
+  virtual void onTelemetryRequest() { }
+  void sendFloodDefaultScope(mesh::Packet* pkt, uint32_t delay_millis = 0) {   // flood in the default region scope
+    sendFloodScoped(default_scope, pkt, delay_millis, _prefs.path_hash_mode + 1);
+  }   // a client asked for telemetry: app may refresh its readings first
 
   // Mesh overrides
   float getAirtimeBudgetFactor() const override;
