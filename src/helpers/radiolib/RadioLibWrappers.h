@@ -66,6 +66,9 @@ public:
   virtual int16_t performChannelScan();
 
   int getNoiseFloor() const override { return _noise_floor; }
+  // Light sleep: a DIO1 edge can come while the CPU sleeps (the GPIO edge interrupt misses it). DIO1 stays high
+  // until the IRQ is read and cleared, so a level check after each wake catches it. Call from the main loop.
+  void pollIrqPin(int pin);
   void triggerNoiseFloorCalibrate(int threshold) override;
   void setCADEnabled(bool enable) override { _cad_enabled = enable; }
   void resetAGC() override;
